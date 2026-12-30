@@ -163,7 +163,7 @@
                     alert('Item Already in the List.')
                     return false;
                 }
-                data = prod_arr[id]
+                var data = prod_arr[id]
                 var tr = $($('noscript#item-clone').html()).clone()
                 tr.find('[name="qty[]"]').val(qty)
                 tr.find('[name="product_id[]"]').val(id)
