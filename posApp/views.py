@@ -252,6 +252,8 @@ def save_pos(request):
             subtotal = money(subtotal)
             tax_amount = money(subtotal * tax_rate / Decimal("100"))
             grand_total = money(subtotal + tax_amount)
+            if grand_total > Decimal("9999999999.99"):
+                return error_response("The transaction total exceeds the supported limit.")
             if tendered < grand_total:
                 return error_response("The amount tendered is less than the total payable.")
 
