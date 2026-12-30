@@ -1,32 +1,34 @@
-# Point of Sale (POS)
+# Retail Point of Sale System
 
-A web-based Point of Sale application built with Django. The project provides a foundation for managing a product catalogue and recording retail transactions through a browser-based checkout workflow.
+A Django-based retail Point of Sale (POS) application for maintaining a product catalogue, recording checkout transactions, and issuing printable receipts.
 
-> **Project status:** Existing application under active modernization. This repository contains an earlier Django implementation; production deployment and security hardening are not yet complete.
+The repository is being modernized from an earlier Django implementation. The checkout workflow now recalculates all monetary values on the server, uses decimal database fields, and preserves products referenced by historical sales.
 
-## Current functionality
+## Features
 
-- User authentication using Django's authentication system
-- Dashboard showing product and category counts, daily transaction count, and daily sales
+- Authenticated staff access
+- Dashboard with daily transaction and sales summaries
 - Product category management
-- Product catalogue management
-- Checkout workflow with item quantities, subtotal, and tax display
-- Sales transaction history
-- Receipt view with a print action
+- Product catalogue management with active and archived states
+- Browser-based checkout with quantities and configurable tax
+- Server-side price and total calculation
+- Payment validation and change calculation
+- Transaction history and printable receipts
+- SQLite for local development and PostgreSQL configuration for deployment
+- Automated Django checks and tests through GitHub Actions
 
 ## Technology
 
-- Python
-- Django
-- Django templates
-- JavaScript and jQuery
-- SQLite for local development
+- Python 3.10+
+- Django 5.2
+- Django templates, JavaScript and jQuery
+- SQLite / PostgreSQL
+- WhiteNoise for static-file serving
+- GitHub Actions for continuous integration
 
-The current codebase includes a legacy dependency set in `posApp/requirements.txt`. Dependency upgrades and a production database configuration are part of the modernization work.
+## Local setup
 
-## Getting started
-
-1. Clone the repository:
+1. Clone the repository and enter the project directory:
 
    ```bash
    git clone https://github.com/RonaldKiprotich/POS.git
@@ -39,55 +41,84 @@ The current codebase includes a legacy dependency set in `posApp/requirements.tx
    python -m venv .venv
    ```
 
-   On Windows:
+   Windows PowerShell:
 
    ```powershell
    .venv\\Scripts\\Activate.ps1
    ```
 
-   On macOS or Linux:
+   macOS / Linux:
 
    ```bash
    source .venv/bin/activate
    ```
 
-3. Install the current project dependencies:
+3. Install dependencies:
 
    ```bash
-   pip install -r posApp/requirements.txt
+   python -m pip install --upgrade pip
+   pip install -r requirements.txt
    ```
 
-4. Apply migrations and create an administrator account:
+4. Configure local environment variables. The application defaults to local development settings. For a custom local secret, set `DJANGO_SECRET_KEY`. For example, generate one with:
+
+   ```bash
+   python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+   ```
+
+   Set `DJANGO_SECRET_KEY` to the generated value in your shell or environment manager. Do not commit real secrets.
+
+5. Apply database migrations and create a staff administrator:
 
    ```bash
    python manage.py migrate
    python manage.py createsuperuser
    ```
 
-5. Start the development server:
+6. Start the development server:
 
    ```bash
    python manage.py runserver
    ```
 
-   Open http://127.0.0.1:8000/ in your browser.
+   Open http://127.0.0.1:8000/ and sign in with the staff account you created.
 
-## Modernization priorities
+## Configuration
 
-The next engineering phase will focus on:
+| Variable | Purpose | Default |
+|---|---|---|
+| `DJANGO_SECRET_KEY` | Django signing secret | Local-only fallback |
+| `DJANGO_DEBUG` | Enable debug mode | `True` |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated host names | `127.0.0.1,localhost` |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Comma-separated trusted origins | Empty |
+| `DJANGO_TIME_ZONE` | Application time zone | `UTC` |
+| `DB_ENGINE` | Database backend | SQLite |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | PostgreSQL connection settings | Local defaults |
+| `DJANGO_SECURE_SSL_REDIRECT` | Redirect HTTP to HTTPS | `False` |
 
-- Moving secrets and environment-specific settings out of source code
-- Upgrading Django and pinning supported dependencies
-- Removing committed virtual-environment files and local database artifacts from version control
-- Using decimal arithmetic and database transactions for reliable checkout calculations
-- Validating quantities, prices, tax, and payment values on the server
-- Correcting and testing receipt generation
-- Adding automated tests for authentication, catalogue management, checkout, and sales
-- Improving deployment configuration, documentation, and screenshots
+For production, set `DJANGO_DEBUG=False`, provide a unique secret, configure allowed hosts and CSRF origins, use PostgreSQL, enable HTTPS, and set secure deployment environment variables.
 
-## Security and data
+## Tests and quality checks
 
-Do not use real customer, employee, or payment information in development or demo environments. Configure a new secret key and production settings through environment variables before deployment. The checked-in database and virtual-environment artifacts are legacy repository contents and should not be used as deployment assets.
+Run the automated test suite:
+
+```bash
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test
+```
+
+GitHub Actions runs these checks on pushes and pull requests to `master`.
+
+## Checkout integrity
+
+The server uses current database product prices rather than trusting prices or totals submitted by the browser. It validates quantities, tax, and tendered payment, calculates subtotal, tax, grand total, and change using decimal arithmetic, and saves the sale and its line items in one database transaction.
+
+Products linked to completed sales are archived rather than deleted so historical receipts remain available.
+
+## Security and demo data
+
+Do not store real customer, employee, or payment information in a demo environment. The repository contains a legacy SQLite database from the original project; back it up and replace it with a clean database before any public demo or production deployment. The old exposed Django secret must not be reused.
 
 ## License
 
