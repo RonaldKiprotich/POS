@@ -154,7 +154,7 @@ def save_product(request):
     product_obj.name = name
     product_obj.description = description
     product_obj.category_id = category_obj
-    product_obj.price = float(price)
+    product_obj.price = price
     product_obj.status = int(status)
     product_obj.save()
     messages.success(request, "Product saved successfully.")
@@ -165,8 +165,13 @@ def save_product(request):
 @require_POST
 def delete_product(request):
     product_obj = get_object_or_404(Products, pk=request.POST.get("id"))
-    product_obj.delete()
-    messages.success(request, "Product deleted successfully.")
+    if salesItems.objects.filter(product_id=product_obj).exists():
+        product_obj.status = 0
+        product_obj.save(update_fields=["status", "date_updated"])
+        messages.success(request, "Product was archived because it appears in past sales.")
+    else:
+        product_obj.delete()
+        messages.success(request, "Product deleted successfully.")
     return JsonResponse({"status": "success"})
 
 
@@ -247,20 +252,20 @@ def save_pos(request):
                     timezone.now().strftime("%Y%m%d"),
                     uuid.uuid4().hex[:8].upper(),
                 ),
-                sub_total=float(subtotal),
-                tax=float(tax_rate),
-                tax_amount=float(tax_amount),
-                grand_total=float(grand_total),
-                tendered_amount=float(tendered),
-                amount_change=float(money(tendered - grand_total)),
+                sub_total=subtotal,
+                tax=tax_rate,
+                tax_amount=tax_amount,
+                grand_total=grand_total,
+                tendered_amount=tendered,
+                amount_change=money(tendered - grand_total),
             )
             for product, unit_price, quantity, line_total in line_items:
                 salesItems.objects.create(
                     sale_id=sale,
                     product_id=product,
-                    price=float(unit_price),
-                    qty=float(quantity),
-                    total=float(line_total),
+                    price=unit_price,
+                    qty=quantity,
+                    total=line_total,
                 )
     except (InvalidOperation, ValueError):
         return error_response("The sale could not be processed. Check the entered values.")
