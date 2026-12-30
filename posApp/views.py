@@ -148,7 +148,7 @@ def save_product(request):
         return error_response("Product code, name and description are required.")
     if product_id and not product_id.isdigit():
         return error_response("Invalid product identifier.")
-    if price < 0 or status not in ("0", "1"):
+    if price < 0 or price > Decimal("9999999999.99") or status not in ("0", "1"):
         return error_response("Enter a non-negative price and valid status.")
     if Products.objects.filter(code__iexact=code).exclude(pk=product_id or None).exists():
         return error_response("A product with this code already exists.")
@@ -220,9 +220,9 @@ def save_pos(request):
         return error_response("The tax, quantity or payment amount is invalid.")
     if not tax_rate.is_finite() or tax_rate < 0 or tax_rate > 100:
         return error_response("Tax must be between 0 and 100 percent.")
-    if tendered < 0:
-        return error_response("The tendered amount cannot be negative.")
-    if any(not quantity.is_finite() or quantity <= 0 for quantity in parsed_quantities):
+    if tendered < 0 or tendered > Decimal("9999999999.99"):
+        return error_response("Enter a valid tendered amount.")
+    if any(not quantity.is_finite() or quantity <= 0 or quantity > Decimal("999999999.999") for quantity in parsed_quantities):
         return error_response("Every product quantity must be greater than zero.")
 
     try:
@@ -242,7 +242,11 @@ def save_pos(request):
                 product = products_by_id[product_id]
                 unit_price = money(product.price)
                 line_total = money(unit_price * quantity)
+                if line_total > Decimal("9999999999.99"):
+                    return error_response("The transaction total exceeds the supported limit.")
                 subtotal += line_total
+                if subtotal > Decimal("9999999999.99"):
+                    return error_response("The transaction total exceeds the supported limit.")
                 line_items.append((product, unit_price, quantity, line_total))
 
             subtotal = money(subtotal)
