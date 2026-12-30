@@ -16,7 +16,6 @@ urlpatterns = [
     path('delete_category', views.delete_category, name="delete-category"),
     path('products', views.products, name="product-page"),
     path('manage_products', views.manage_products, name="manage_products-page"),
-    path('test', views.test, name="test-page"),
     path('save_product', views.save_product, name="save-product-page"),
     path('delete_product', views.delete_product, name="delete-product"),
     path('pos', views.pos, name="pos-page"),
