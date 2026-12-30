@@ -26,5 +26,7 @@ jobs:
         run: python manage.py makemigrations --check --dry-run
       - name: Run migrations
         run: python manage.py migrate --noinput
+      - name: Collect static assets
+        run: python manage.py collectstatic --noinput
       - name: Run tests
         run: python manage.py test
