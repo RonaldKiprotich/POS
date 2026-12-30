@@ -19,7 +19,10 @@ CENT = Decimal("0.01")
 
 
 def money(value):
-    return Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
+    amount = Decimal(str(value))
+    if not amount.is_finite():
+        raise InvalidOperation("Amount must be finite.")
+    return amount.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def error_response(message, status=400):
@@ -40,9 +43,8 @@ def login_user(request):
 
 
 @login_required
+@require_POST
 def logoutuser(request):
-    if request.method not in ("GET", "POST"):
-        return error_response("Method not allowed.", 405)
     logout(request)
     return redirect("login")
 
@@ -144,6 +146,8 @@ def save_product(request):
         return error_response("Enter a valid product price.")
     if not code or not name or not description:
         return error_response("Product code, name and description are required.")
+    if product_id and not product_id.isdigit():
+        return error_response("Invalid product identifier.")
     if price < 0 or status not in ("0", "1"):
         return error_response("Enter a non-negative price and valid status.")
     if Products.objects.filter(code__iexact=code).exclude(pk=product_id or None).exists():
