@@ -25,6 +25,7 @@ class PointOfSaleTests(TestCase):
         self.client.force_login(self.user)
 
     def test_login_page_renders(self):
+        self.client.logout()
         response = self.client.get(reverse("login"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Username")
