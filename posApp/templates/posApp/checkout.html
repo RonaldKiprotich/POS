@@ -3,41 +3,44 @@
     <form action="" id="checkout-form">
         <div class="form-group mb-3">
             <label for="payable_amount" class="control-label">Payable Amount</label>
-            <input type="text" id="payable_amount" class="form-control form-control-lg rounded-0 text-end" value="{{ grand_total|intcomma }}" required disabled>
+            <input type="text" id="payable_amount" class="form-control form-control-lg rounded-0 text-end" value="{{ grand_total|floatformat:2 }}" readonly>
         </div>
         <div class="form-group mb-3">
             <label for="tendered_amount" class="control-label">Amount Tendered</label>
-            <input type="number" step="any" id="tendered_amount" class="form-control form-control-lg rounded-0 text-end" value="0" required>
+            <input type="number" min="0" step="0.01" id="tendered_amount" class="form-control form-control-lg rounded-0 text-end" value="{{ grand_total|floatformat:2 }}" required>
         </div>
         <div class="form-group mb-3">
             <label for="payment_change" class="control-label">Change</label>
-            <input type="text" id="payment_change" class="form-control form-control-lg rounded-0 text-end" value="{{ 0|intcomma }}" required disabled>
+            <input type="text" id="payment_change" class="form-control form-control-lg rounded-0 text-end" value="0.00" readonly>
         </div>
+        <p id="checkout-error" class="text-danger" role="alert"></p>
     </form>
 </div>
 <script>
-    $(function() {
-        $('#tendered_amount').on('input keypress keyup keydown', function() {
-            var tendered_amount = $('#tendered_amount').val()
-            var payable = $('#payable_amount').val()
-            tendered_amount = tendered_amount.replace(/,/gi, '')
-            payable = payable.replace(/,/gi, '')
-            var change = 0
-            tendered_amount = tendered_amount > 0 ? tendered_amount : 0;
-            $('[name="tendered_amount"]').val(tendered_amount)
-            change = parseFloat(tendered_amount) - parseFloat(payable)
-            console.log(tendered_amount, payable)
-            $('#payment_change').val(parseFloat(change).toLocaleString('en-US'))
-            $('[name="amount_change"]').val(change)
+    $(function () {
+        function updatePayment() {
+            var payable = Number($('#payable_amount').val()) || 0;
+            var tendered = Number($('#tendered_amount').val()) || 0;
+            var change = Math.max(0, tendered - payable);
+            $('#payment_change').val(change.toFixed(2));
+            $('[name="tendered_amount"]').val(tendered.toFixed(2));
+            $('[name="amount_change"]').val(change.toFixed(2));
+            $('#checkout-error').text(tendered < payable ? 'The amount tendered is less than the total payable.' : '');
+        }
 
-        })
-        $('#checkout-form').submit(function(e) {
-            e.preventDefault();
-            if ($('[name="amount_change"]').val() < 0) {
-                alert("Tendered Amount is lower that Payable Amount")
+        $('#tendered_amount').on('input', updatePayment);
+        updatePayment();
+
+        $('#checkout-form').on('submit', function (event) {
+            event.preventDefault();
+            var payable = Number($('#payable_amount').val()) || 0;
+            var tendered = Number($('#tendered_amount').val());
+            if (!Number.isFinite(tendered) || tendered < payable) {
+                $('#checkout-error').text('Enter an amount equal to or greater than the total payable.');
                 return false;
             }
-            $('#pos-form').submit()
-        })
-    })
+            updatePayment();
+            $('#pos-form').trigger('submit');
+        });
+    });
 </script>
