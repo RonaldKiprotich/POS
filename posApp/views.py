@@ -1,313 +1,309 @@
-from pickle import FALSE
-from django.shortcuts import redirect, render
-from django.http import HttpResponse
-from flask import jsonify
-from posApp.models import Category, Products, Sales, salesItems
-from django.db.models import Count, Sum
+import json
+import uuid
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import redirect
-import json, sys
-from datetime import date, datetime
+from django.db import transaction
+from django.db.models import Sum
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_GET, require_POST
 
-# Login
+from .models import Category, Products, Sales, salesItems
+
+
+CENT = Decimal("0.01")
+
+
+def money(value):
+    return Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def error_response(message, status=400):
+    return JsonResponse({"status": "failed", "msg": message}, status=status)
+
+
+@require_POST
 def login_user(request):
-    logout(request)
-    resp = {"status":'failed','msg':''}
-    username = ''
-    password = ''
-    if request.POST:
-        username = request.POST['username']
-        password = request.POST['password']
+    username = request.POST.get("username", "").strip()
+    password = request.POST.get("password", "")
+    if not username or not password:
+        return error_response("Enter your username and password.")
+    user = authenticate(request, username=username, password=password)
+    if user is None or not user.is_active:
+        return error_response("Incorrect username or password.", 401)
+    login(request, user)
+    return JsonResponse({"status": "success"})
 
-        user = authenticate(username=username, password=password)
-        if user is not None:
-            if user.is_active:
-                login(request, user)
-                resp['status']='success'
-            else:
-                resp['msg'] = "Incorrect username or password"
-        else:
-            resp['msg'] = "Incorrect username or password"
-    return HttpResponse(json.dumps(resp),content_type='application/json')
 
-#Logout
+@login_required
 def logoutuser(request):
+    if request.method not in ("GET", "POST"):
+        return error_response("Method not allowed.", 405)
     logout(request)
-    return redirect('/')
+    return redirect("login")
 
-# Create your views here.
+
 @login_required
 def home(request):
-    now = datetime.now()
-    current_year = now.strftime("%Y")
-    current_month = now.strftime("%m")
-    current_day = now.strftime("%d")
-    categories = len(Category.objects.all())
-    products = len(Products.objects.all())
-    transaction = len(Sales.objects.filter(
-        date_added__year=current_year,
-        date_added__month = current_month,
-        date_added__day = current_day
-    ))
-    today_sales = Sales.objects.filter(
-        date_added__year=current_year,
-        date_added__month = current_month,
-        date_added__day = current_day
-    ).all()
-    total_sales = sum(today_sales.values_list('grand_total',flat=True))
+    today = timezone.localdate()
+    today_sales = Sales.objects.filter(date_added__date=today)
     context = {
-        'page_title':'Home',
-        'categories' : categories,
-        'products' : products,
-        'transaction' : transaction,
-        'total_sales' : total_sales,
+        "page_title": "Dashboard",
+        "categories": Category.objects.count(),
+        "products": Products.objects.count(),
+        "transaction": today_sales.count(),
+        "total_sales": today_sales.aggregate(total=Sum("grand_total"))["total"] or 0,
     }
-    return render(request, 'posApp/home.html',context)
+    return render(request, "posApp/home.html", context)
 
 
-def about(request):
-    context = {
-        'page_title':'About',
-    }
-    return render(request, 'posApp/about.html',context)
-
-#Categories
 @login_required
 def category(request):
-    category_list = Category.objects.all()
-    # category_list = {}
-    context = {
-        'page_title':'Category List',
-        'category':category_list,
-    }
-    return render(request, 'posApp/category.html',context)
+    return render(request, "posApp/category.html", {
+        "page_title": "Category List",
+        "category": Category.objects.order_by("name"),
+    })
+
+
 @login_required
 def manage_category(request):
-    category = {}
-    if request.method == 'GET':
-        data =  request.GET
-        id = ''
-        if 'id' in data:
-            id= data['id']
-        if id.isnumeric() and int(id) > 0:
-            category = Category.objects.filter(id=id).first()
-    
-    context = {
-        'category' : category
-    }
-    return render(request, 'posApp/manage_category.html',context)
+    category_obj = None
+    category_id = request.GET.get("id")
+    if category_id:
+        category_obj = get_object_or_404(Category, pk=category_id)
+    return render(request, "posApp/manage_category.html", {"category": category_obj})
+
 
 @login_required
+@require_POST
 def save_category(request):
-    data =  request.POST
-    resp = {'status':'failed'}
-    try:
-        if (data['id']).isnumeric() and int(data['id']) > 0 :
-            save_category = Category.objects.filter(id = data['id']).update(name=data['name'], description = data['description'],status = data['status'])
-        else:
-            save_category = Category(name=data['name'], description = data['description'],status = data['status'])
-            save_category.save()
-        resp['status'] = 'success'
-        messages.success(request, 'Category Successfully saved.')
-    except:
-        resp['status'] = 'failed'
-    return HttpResponse(json.dumps(resp), content_type="application/json")
+    name = request.POST.get("name", "").strip()
+    description = request.POST.get("description", "").strip()
+    status = request.POST.get("status", "1")
+    category_id = request.POST.get("id", "").strip()
+    if not name or not description or status not in ("0", "1"):
+        return error_response("Provide a category name, description and valid status.")
+    category_obj = get_object_or_404(Category, pk=category_id) if category_id else Category()
+    category_obj.name = name
+    category_obj.description = description
+    category_obj.status = int(status)
+    category_obj.save()
+    messages.success(request, "Category saved successfully.")
+    return JsonResponse({"status": "success"})
+
 
 @login_required
+@require_POST
 def delete_category(request):
-    data =  request.POST
-    resp = {'status':''}
-    try:
-        Category.objects.filter(id = data['id']).delete()
-        resp['status'] = 'success'
-        messages.success(request, 'Category Successfully deleted.')
-    except:
-        resp['status'] = 'failed'
-    return HttpResponse(json.dumps(resp), content_type="application/json")
+    category_obj = get_object_or_404(Category, pk=request.POST.get("id"))
+    if Products.objects.filter(category_id=category_obj).exists():
+        return error_response("Move or delete this category's products before deleting the category.")
+    category_obj.delete()
+    messages.success(request, "Category deleted successfully.")
+    return JsonResponse({"status": "success"})
 
-# Products
+
 @login_required
 def products(request):
-    product_list = Products.objects.all()
-    context = {
-        'page_title':'Product List',
-        'products':product_list,
-    }
-    return render(request, 'posApp/products.html',context)
-@login_required
-def manage_products(request):
-    product = {}
-    categories = Category.objects.filter(status = 1).all()
-    if request.method == 'GET':
-        data =  request.GET
-        id = ''
-        if 'id' in data:
-            id= data['id']
-        if id.isnumeric() and int(id) > 0:
-            product = Products.objects.filter(id=id).first()
-    
-    context = {
-        'product' : product,
-        'categories' : categories
-    }
-    return render(request, 'posApp/manage_product.html',context)
-def test(request):
-    categories = Category.objects.all()
-    context = {
-        'categories' : categories
-    }
-    return render(request, 'posApp/test.html',context)
-@login_required
-def save_product(request):
-    data =  request.POST
-    resp = {'status':'failed'}
-    id= ''
-    if 'id' in data:
-        id = data['id']
-    if id.isnumeric() and int(id) > 0:
-        check = Products.objects.exclude(id=id).filter(code=data['code']).all()
-    else:
-        check = Products.objects.filter(code=data['code']).all()
-    if len(check) > 0 :
-        resp['msg'] = "Product Code Already Exists in the database"
-    else:
-        category = Category.objects.filter(id = data['category_id']).first()
-        try:
-            if (data['id']).isnumeric() and int(data['id']) > 0 :
-                save_product = Products.objects.filter(id = data['id']).update(code=data['code'], category_id=category, name=data['name'], description = data['description'], price = float(data['price']),status = data['status'])
-            else:
-                save_product = Products(code=data['code'], category_id=category, name=data['name'], description = data['description'], price = float(data['price']),status = data['status'])
-                save_product.save()
-            resp['status'] = 'success'
-            messages.success(request, 'Product Successfully saved.')
-        except:
-            resp['status'] = 'failed'
-    return HttpResponse(json.dumps(resp), content_type="application/json")
+    product_list = Products.objects.select_related("category_id").order_by("name")
+    return render(request, "posApp/products.html", {
+        "page_title": "Product List",
+        "products": product_list,
+    })
+
 
 @login_required
-def delete_product(request):
-    data =  request.POST
-    resp = {'status':''}
+def manage_products(request):
+    product_obj = None
+    product_id = request.GET.get("id")
+    if product_id:
+        product_obj = get_object_or_404(Products, pk=product_id)
+    return render(request, "posApp/manage_product.html", {
+        "product": product_obj,
+        "categories": Category.objects.filter(status=1).order_by("name"),
+    })
+
+
+@login_required
+@require_POST
+def save_product(request):
+    data = request.POST
+    code = data.get("code", "").strip()
+    name = data.get("name", "").strip()
+    description = data.get("description", "").strip()
+    category_id = data.get("category_id", "")
+    status = data.get("status", "1")
+    product_id = data.get("id", "").strip()
     try:
-        Products.objects.filter(id = data['id']).delete()
-        resp['status'] = 'success'
-        messages.success(request, 'Product Successfully deleted.')
-    except:
-        resp['status'] = 'failed'
-    return HttpResponse(json.dumps(resp), content_type="application/json")
+        price = money(data.get("price", ""))
+    except (InvalidOperation, ValueError):
+        return error_response("Enter a valid product price.")
+    if not code or not name or not description:
+        return error_response("Product code, name and description are required.")
+    if price < 0 or status not in ("0", "1"):
+        return error_response("Enter a non-negative price and valid status.")
+    if Products.objects.filter(code__iexact=code).exclude(pk=product_id or None).exists():
+        return error_response("A product with this code already exists.")
+    category_obj = get_object_or_404(Category, pk=category_id, status=1)
+    product_obj = get_object_or_404(Products, pk=product_id) if product_id else Products()
+    product_obj.code = code
+    product_obj.name = name
+    product_obj.description = description
+    product_obj.category_id = category_obj
+    product_obj.price = float(price)
+    product_obj.status = int(status)
+    product_obj.save()
+    messages.success(request, "Product saved successfully.")
+    return JsonResponse({"status": "success"})
+
+
+@login_required
+@require_POST
+def delete_product(request):
+    product_obj = get_object_or_404(Products, pk=request.POST.get("id"))
+    product_obj.delete()
+    messages.success(request, "Product deleted successfully.")
+    return JsonResponse({"status": "success"})
+
+
 @login_required
 def pos(request):
-    products = Products.objects.filter(status = 1)
-    product_json = []
-    for product in products:
-        product_json.append({'id':product.id, 'name':product.name, 'price':float(product.price)})
-    context = {
-        'page_title' : "Point of Sale",
-        'products' : products,
-        'product_json' : json.dumps(product_json)
-    }
-    # return HttpResponse('')
-    return render(request, 'posApp/pos.html',context)
+    active_products = Products.objects.filter(status=1).order_by("name")
+    product_json = [
+        {"id": product.pk, "name": product.name, "price": str(product.price)}
+        for product in active_products
+    ]
+    return render(request, "posApp/pos.html", {
+        "page_title": "Point of Sale",
+        "products": active_products,
+        "product_json": product_json,
+    })
+
 
 @login_required
 def checkout_modal(request):
-    grand_total = 0
-    if 'grand_total' in request.GET:
-        grand_total = request.GET['grand_total']
-    context = {
-        'grand_total' : grand_total,
-    }
-    return render(request, 'posApp/checkout.html',context)
+    try:
+        grand_total = money(request.GET.get("grand_total", "0"))
+    except (InvalidOperation, ValueError):
+        grand_total = Decimal("0.00")
+    return render(request, "posApp/checkout.html", {"grand_total": grand_total})
+
 
 @login_required
+@require_POST
 def save_pos(request):
-    resp = {'status':'failed','msg':''}
-    data = request.POST
-    pref = datetime.now().year + datetime.now().year
-    i = 1
-    while True:
-        code = '{:0>5}'.format(i)
-        i += int(1)
-        check = Sales.objects.filter(code = str(pref) + str(code)).all()
-        if len(check) <= 0:
-            break
-    code = str(pref) + str(code)
+    product_ids = request.POST.getlist("product_id[]")
+    quantities = request.POST.getlist("qty[]")
+    tax_input = request.POST.get("tax", "0")
+    tendered_input = request.POST.get("tendered_amount", "0")
+
+    if not product_ids or len(product_ids) != len(quantities):
+        return error_response("Add at least one valid product to the sale.")
+    try:
+        tax_rate = Decimal(tax_input)
+        tendered = money(tendered_input)
+        parsed_quantities = [Decimal(value) for value in quantities]
+    except (InvalidOperation, TypeError, ValueError):
+        return error_response("The tax, quantity or payment amount is invalid.")
+    if not tax_rate.is_finite() or tax_rate < 0 or tax_rate > 100:
+        return error_response("Tax must be between 0 and 100 percent.")
+    if tendered < 0:
+        return error_response("The tendered amount cannot be negative.")
+    if any(not quantity.is_finite() or quantity <= 0 for quantity in parsed_quantities):
+        return error_response("Every product quantity must be greater than zero.")
 
     try:
-        sales = Sales(code=code, sub_total = data['sub_total'], tax = data['tax'], tax_amount = data['tax_amount'], grand_total = data['grand_total'], tendered_amount = data['tendered_amount'], amount_change = data['amount_change']).save()
-        sale_id = Sales.objects.last().pk
-        i = 0
-        for prod in data.getlist('product_id[]'):
-            product_id = prod 
-            sale = Sales.objects.filter(id=sale_id).first()
-            product = Products.objects.filter(id=product_id).first()
-            qty = data.getlist('qty[]')[i] 
-            price = data.getlist('price[]')[i] 
-            total = float(qty) * float(price)
-            print({'sale_id' : sale, 'product_id' : product, 'qty' : qty, 'price' : price, 'total' : total})
-            salesItems(sale_id = sale, product_id = product, qty = qty, price = price, total = total).save()
-            i += int(1)
-        resp['status'] = 'success'
-        resp['sale_id'] = sale_id
-        messages.success(request, "Sale Record has been saved.")
-    except:
-        resp['msg'] = "An error occured"
-        print("Unexpected error:", sys.exc_info()[0])
-    return HttpResponse(json.dumps(resp),content_type="application/json")
+        with transaction.atomic():
+            products_by_id = {
+                str(product.pk): product
+                for product in Products.objects.select_for_update().filter(
+                    pk__in=product_ids, status=1
+                )
+            }
+            if len(products_by_id) != len(set(product_ids)):
+                return error_response("One or more selected products are unavailable.")
+
+            line_items = []
+            subtotal = Decimal("0.00")
+            for product_id, quantity in zip(product_ids, parsed_quantities):
+                product = products_by_id[product_id]
+                unit_price = money(product.price)
+                line_total = money(unit_price * quantity)
+                subtotal += line_total
+                line_items.append((product, unit_price, quantity, line_total))
+
+            subtotal = money(subtotal)
+            tax_amount = money(subtotal * tax_rate / Decimal("100"))
+            grand_total = money(subtotal + tax_amount)
+            if tendered < grand_total:
+                return error_response("The amount tendered is less than the total payable.")
+
+            sale = Sales.objects.create(
+                code="POS-{}-{}".format(
+                    timezone.now().strftime("%Y%m%d"),
+                    uuid.uuid4().hex[:8].upper(),
+                ),
+                sub_total=float(subtotal),
+                tax=float(tax_rate),
+                tax_amount=float(tax_amount),
+                grand_total=float(grand_total),
+                tendered_amount=float(tendered),
+                amount_change=float(money(tendered - grand_total)),
+            )
+            for product, unit_price, quantity, line_total in line_items:
+                salesItems.objects.create(
+                    sale_id=sale,
+                    product_id=product,
+                    price=float(unit_price),
+                    qty=float(quantity),
+                    total=float(line_total),
+                )
+    except (InvalidOperation, ValueError):
+        return error_response("The sale could not be processed. Check the entered values.")
+    messages.success(request, "Sale {} was recorded.".format(sale.code))
+    return JsonResponse({"status": "success", "sale_id": sale.pk, "code": sale.code})
+
 
 @login_required
 def salesList(request):
-    sales = Sales.objects.all()
+    sales = Sales.objects.order_by("-date_added").prefetch_related("salesitems_set")
     sale_data = []
     for sale in sales:
-        data = {}
-        for field in sale._meta.get_fields(include_parents=False):
-            if field.related_model is None:
-                data[field.name] = getattr(sale,field.name)
-        data['items'] = salesItems.objects.filter(sale_id = sale).all()
-        data['item_count'] = len(data['items'])
-        if 'tax_amount' in data:
-            data['tax_amount'] = format(float(data['tax_amount']),'.2f')
-        # print(data)
-        sale_data.append(data)
-    # print(sale_data)
-    context = {
-        'page_title':'Sales Transactions',
-        'sale_data':sale_data,
-    }
-    # return HttpResponse('')
-    return render(request, 'posApp/sales.html',context)
+        item_count = sale.salesitems_set.count()
+        sale_data.append({
+            "id": sale.pk,
+            "code": sale.code,
+            "date_added": sale.date_added,
+            "grand_total": sale.grand_total,
+            "tax": sale.tax,
+            "tax_amount": sale.tax_amount,
+            "item_count": item_count,
+        })
+    return render(request, "posApp/sales.html", {
+        "page_title": "Sales Transactions",
+        "sale_data": sale_data,
+    })
+
 
 @login_required
+@require_GET
 def receipt(request):
-    id = request.GET.get('id')
-    sales = Sales.objects.filter(id = id).first()
-    transaction = {}
-    for field in Sales._meta.get_fields():
-        if field.related_model is None:
-            transaction[field.name] = getattr(sales,field.name)
-    if 'tax_amount' in transaction:
-        transaction['tax_amount'] = format(float(transaction['tax_amount']))
-    ItemList = salesItems.objects.filter(sale_id = sales).all()
-    context = {
-        "transaction" : transaction,
-        "salesItems" : ItemList
-    }
+    sale = get_object_or_404(Sales, pk=request.GET.get("id"))
+    items = salesItems.objects.filter(sale_id=sale).select_related("product_id")
+    return render(request, "posApp/receipt.html", {
+        "transaction": sale,
+        "salesItems": items,
+    })
 
-    return render(request, 'posApp/receipt.html',context)
-    # return HttpResponse('')
 
 @login_required
+@require_POST
 def delete_sale(request):
-    resp = {'status':'failed', 'msg':''}
-    id = request.POST.get('id')
-    try:
-        delete = Sales.objects.filter(id = id).delete()
-        resp['status'] = 'success'
-        messages.success(request, 'Sale Record has been deleted.')
-    except:
-        resp['msg'] = "An error occured"
-        print("Unexpected error:", sys.exc_info()[0])
-    return HttpResponse(json.dumps(resp), content_type='application/json')
+    sale = get_object_or_404(Sales, pk=request.POST.get("id"))
+    sale.delete()
+    messages.success(request, "Sale record deleted successfully.")
+    return JsonResponse({"status": "success"})
