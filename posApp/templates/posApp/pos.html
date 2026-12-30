@@ -114,15 +114,11 @@
         <td class="px-2 py-1 product_price text-end"></td>
         <td class="px-2 py-1 product_total text-end"></td>
     </tr>
-</noscript> {% endblock pageContent %} {% block ScriptBlock %}
+</noscript>
+{{ product_json|json_script:"product-data" }}
+{% endblock pageContent %} {% block ScriptBlock %}
 <script>
-    var product_json = '{{ product_json }}'
-    if (product_json == "" || product_json == "{}") {
-        product_json = {}
-    } else {
-        product_json = product_json.replaceAll('&quot;', '"')
-        product_json = $.parseJSON(product_json)
-    }
+    var product_json = JSON.parse(document.getElementById('product-data').textContent);
     var prod_arr = {}
     if (Object.keys(product_json).length > 0) {
         Object.keys(product_json).map(k => {
@@ -132,24 +128,22 @@
 
     function calc() {
         var sub_total = 0;
-        var grand_total = 0;
         $('#POS-field table tbody tr').each(function() {
-            price = $(this).find('[name="price[]"]').val()
-            qty = $(this).find('[name="qty[]"]').val()
-            qty = qty > 0 ? qty : 0
-            total = parseFloat(price) * parseFloat(qty)
-            $(this).find('.product_total').text(parseFloat(total).toLocaleString('en-US'))
-            sub_total += parseFloat(total)
+            var price = Number($(this).find('[name="price[]"]').val()) || 0;
+            var qty = Number($(this).find('[name="qty[]"]').val()) || 0;
+            var total = price * Math.max(qty, 0);
+            $(this).find('.product_total').text(total.toFixed(2));
+            sub_total += total;
         })
-        tax = $('[name="tax"]').val()
-        tax = tax / 100;
-        var tax_amount = parseFloat(sub_total) * parseFloat(tax);
-        $('#tax_amount').text(parseFloat(tax_amount).toLocaleString('en-US'))
-        $('[name="tax_amount"]').val(parseFloat(tax_amount))
-        $('#grand_total').text(parseFloat(sub_total).toLocaleString('en-US'))
-        $('[name="grand_total"]').val(parseFloat(sub_total))
-        $('#sub_total').text(parseFloat(sub_total).toLocaleString('en-US'))
-        $('[name="sub_total"]').val(parseFloat(sub_total))
+        var tax = Number($('[name="tax"]').val()) || 0;
+        var tax_amount = sub_total * tax / 100;
+        var grand_total = sub_total + tax_amount;
+        $('#tax_amount').text(tax_amount.toFixed(2));
+        $('[name="tax_amount"]').val(tax_amount.toFixed(2));
+        $('#grand_total').text(grand_total.toFixed(2));
+        $('[name="grand_total"]').val(grand_total.toFixed(2));
+        $('#sub_total').text(sub_total.toFixed(2));
+        $('[name="sub_total"]').val(sub_total.toFixed(2));
 
     }
     $(function() {
@@ -159,9 +153,8 @@
         })
         $('#add_item').click(function() {
             var id = $('#product-id').val()
-            var qty = $('#product-qty').val()
-            console.log(id, qty)
-            if (id == '' || qty == '' || id == null || qty == null) {
+            var qty = Number($('#product-qty').val())
+            if (!id || !Number.isFinite(qty) || qty <= 0) {
                 alert("Product and Quantity Field is required!")
                 return false
             }
@@ -177,12 +170,13 @@
                 tr.find('[name="price[]"]').val(data.price)
                 tr.find('.product_name').text(data.name)
                 tr.find('.product_price').text(parseFloat(data.price).toLocaleString('en-US'))
-                tr.find('.product_total').text(parseFloat(data.price * qty).toLocaleString('en-US'))
+                tr.find('.product_total').text((Number(data.price) * qty).toFixed(2))
                 $('#POS-field table tbody').append(tr)
                 $('#product-id').val('').trigger('change')
                 $('#product-qty').val(1)
                 calc()
-                tr.find('[name="qty[]"]').on('input keypress keyup keydown', function() {
+                tr.find('[name="qty[]"]').on('input', function() {
+                    if (Number(this.value) <= 0) this.value = 1;
                     calc()
                 })
                 tr.find('.rem-item').click(function() {
@@ -203,7 +197,8 @@
                 alert("Add atleast 1 product first!")
                 return false;
             }
-            uni_modal("Checkout", "{% url 'checkout-modal' %}?grand_total=" + $('[name="grand_total"]').val())
+            calc();
+            uni_modal("Checkout", "{% url 'checkout-modal' %}?grand_total=" + encodeURIComponent($('[name="grand_total"]').val()))
         })
         $('#pos-form').submit(function(e) {
             e.preventDefault();
