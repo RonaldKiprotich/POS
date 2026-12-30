@@ -14,7 +14,7 @@
             <option value="" disabled></option>
             {% endif %}
             {% for category in categories %}
-                {% if product.category_id == category.id %}
+                {% if product.category_id_id == category.id %}
                 <option value="{{ category.id }}" selected>{{ category.name }}</option>
                 {% else %}
                 <option value="{{ category.id }}">{{ category.name }}</option>
